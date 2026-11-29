@@ -6,14 +6,54 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
         with:
           global-json-file: ./global.json
-      - run: dotnet workload install wasm-tools
-      - run: dotnet publish Pkmds.Web/Pkmds.Web.csproj -c Release -o release
-      - run: echo "/* /index.html 200" > release/wwwroot/_redirects
-      - uses: actions/upload-artifact@v4
+
+      - name: Install WebAssembly Tools
+        run: dotnet workload install wasm-tools
+
+      - name: Publish Website
+        run: dotnet publish Pkmds.Web/Pkmds.Web.csproj -c Release -o release
+
+      - name: Add Universal Hosting Configs (Netlify, Vercel, Apache, MIME types)
+        run: |
+          # 1. Netlify & Cloudflare Pages (routing SPA)
+          echo "/* /index.html 200" > release/wwwroot/_redirects
+
+          # 2. Netlify & Cloudflare Pages (poprawne nagłówki dla plików WebAssembly)
+          cat << 'EOF' > release/wwwroot/_headers
+          /*.wasm
+            Content-Type: application/wasm
+          /*.dat
+            Content-Type: application/octet-stream
+          EOF
+
+          # 3. Vercel / uniwersalny JSON
+          cat << 'EOF' > release/wwwroot/vercel.json
+          {
+            "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+          }
+          EOF
+
+          # 4. Zwykły hosting WWW (Apache / cPanel / Linux)
+          cat << 'EOF' > release/wwwroot/.htaccess
+          AddType application/wasm .wasm
+          AddType application/octet-stream .dat
+          RewriteEngine On
+          RewriteBase /
+          RewriteRule ^index\.html$ - [L]
+          RewriteCond %{REQUEST_FILENAME} !-f
+          RewriteCond %{REQUEST_FILENAME} !-d
+          RewriteRule . /index.html [L]
+          EOF
+
+      - name: Upload Compiled Website
+        uses: actions/upload-artifact@v4
         with:
           name: pkmds-web-compiled
           path: release/wwwroot
